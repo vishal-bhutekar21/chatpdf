@@ -15,6 +15,8 @@ import androidx.work.NetworkType;
 import androidx.work.OutOfQuotaPolicy;
 
 import com.example.pdfchat.ai.RAGService;
+import com.example.pdfchat.ai.GeminiChatService;
+import com.example.pdfchat.ai.EnhancedChatResponse;
 import com.example.pdfchat.data.database.ChatPdfDatabase;
 import com.example.pdfchat.data.database.entities.DocumentEntity;
 import com.example.pdfchat.data.database.entities.ChatMessageEntity;
@@ -37,6 +39,7 @@ public class MainViewModel extends AndroidViewModel {
     
     private final ChatPdfDatabase database;
     private final RAGService ragService;
+    private final GeminiChatService geminiChatService;
     private final SecurityHelper securityHelper;
     private final Executor executor;
     
@@ -56,6 +59,10 @@ public class MainViewModel extends AndroidViewModel {
         this.ragService = new RAGService(application);
         this.securityHelper = new SecurityHelper(application);
         this.executor = Executors.newSingleThreadExecutor();
+        
+        // Initialize GeminiChatService with API key
+        String apiKey = securityHelper.getApiKey();
+        this.geminiChatService = new GeminiChatService(apiKey != null ? apiKey : "");
         
         loadLatestDocument();
     }
@@ -146,7 +153,7 @@ public class MainViewModel extends AndroidViewModel {
     }
     
     /**
-     * Sends a chat message
+     * Sends a chat message with enhanced AI response
      */
     public void sendMessage(String messageText) {
         if (currentDocumentId == -1) {
@@ -186,39 +193,87 @@ public class MainViewModel extends AndroidViewModel {
         // Set loading state
         isLoading.setValue(true);
         
-        // Process with RAG
+        // Process with RAG to get context, then use enhanced AI response
         ragService.processQuestion(currentDocumentId, messageText, new RAGService.RAGCallback() {
             @Override
-            public void onSuccess(RAGService.RAGResponse response) {
-                isLoading.postValue(false);
-                
-                // Create bot message
-                ChatMessage botMessage = new ChatMessage(
-                    ChatMessage.TYPE_BOT,
-                    response.answer,
-                    System.currentTimeMillis(),
-                    response.sourceChunks,
-                    response.maxSimilarity
-                );
-                
-                // Update UI
-                List<ChatMessage> messages = chatMessages.getValue();
-                if (messages == null) {
-                    messages = new ArrayList<>();
-                }
-                messages.add(botMessage);
-                chatMessages.postValue(new ArrayList<>(messages));
-                
-                // Save bot message to database
+            public void onSuccess(RAGService.RAGResponse ragResponse) {
+                // Use RAG context to generate enhanced response
                 executor.execute(() -> {
-                    ChatMessageEntity messageEntity = new ChatMessageEntity(
-                        currentDocumentId,
-                        ChatMessage.TYPE_BOT,
-                        response.answer,
-                        System.currentTimeMillis()
-                    );
-                    messageEntity.setConfidenceScore(response.maxSimilarity);
-                    database.chatMessageDao().insert(messageEntity);
+                    try {
+                        // Build context from RAG results
+                        StringBuilder contextBuilder = new StringBuilder();
+                        if (ragResponse.sourceChunks != null && !ragResponse.sourceChunks.isEmpty()) {
+                            for (RAGService.SourceChunk chunk : ragResponse.sourceChunks) {
+                                contextBuilder.append(chunk.text).append("\n\n");
+                            }
+                        }
+                        
+                        String context = contextBuilder.toString().trim();
+                        
+                        // Generate enhanced response
+                        EnhancedChatResponse enhancedResponse = geminiChatService.generateEnhancedStructuredResponse(context, messageText);
+                        
+                        // Create bot message with enhanced response
+                        ChatMessage botMessage = new ChatMessage(
+                            ChatMessage.TYPE_BOT,
+                            enhancedResponse,
+                            System.currentTimeMillis()
+                        );
+                        
+                        // Update source chunks from RAG
+                        if (ragResponse.sourceChunks != null && !ragResponse.sourceChunks.isEmpty()) {
+                            botMessage.setSourceChunks(ragResponse.sourceChunks);
+                        }
+                        
+                        // Update UI on main thread
+                        List<ChatMessage> messages = chatMessages.getValue();
+                        if (messages == null) {
+                            messages = new ArrayList<>();
+                        }
+                        messages.add(botMessage);
+                        chatMessages.postValue(new ArrayList<>(messages));
+                        
+                        // Save bot message to database
+                        ChatMessageEntity messageEntity = new ChatMessageEntity(
+                            currentDocumentId,
+                            ChatMessage.TYPE_BOT,
+                            enhancedResponse.getFormattedResponse(),
+                            System.currentTimeMillis()
+                        );
+                        messageEntity.setConfidenceScore(enhancedResponse.confidenceScore);
+                        database.chatMessageDao().insert(messageEntity);
+                        
+                    } catch (Exception e) {
+                        Log.e(TAG, "Error generating enhanced response", e);
+                        
+                        // Fallback to standard RAG response
+                        ChatMessage botMessage = new ChatMessage(
+                            ChatMessage.TYPE_BOT,
+                            ragResponse.answer,
+                            System.currentTimeMillis(),
+                            ragResponse.sourceChunks,
+                            ragResponse.maxSimilarity
+                        );
+                        
+                        List<ChatMessage> messages = chatMessages.getValue();
+                        if (messages == null) {
+                            messages = new ArrayList<>();
+                        }
+                        messages.add(botMessage);
+                        chatMessages.postValue(new ArrayList<>(messages));
+                        
+                        // Save fallback message
+                        ChatMessageEntity messageEntity = new ChatMessageEntity(
+                            currentDocumentId,
+                            ChatMessage.TYPE_BOT,
+                            ragResponse.answer,
+                            System.currentTimeMillis()
+                        );
+                        messageEntity.setConfidenceScore(ragResponse.maxSimilarity);
+                        database.chatMessageDao().insert(messageEntity);
+                    } finally {
+                        isLoading.postValue(false);
+                    }
                 });
             }
             

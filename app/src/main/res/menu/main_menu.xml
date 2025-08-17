@@ -5,23 +5,23 @@
     <item
         android:id="@+id/action_theme_toggle"
         android:title="@string/toggle_theme"
-        android:icon="@drawable/ic_dark_mode"
+        android:icon="@drawable/ic_theme_toggle"
         app:showAsAction="ifRoom"
-        app:iconTint="@color/white" />
+        app:iconTint="?attr/colorOnSurface" />
 
     <item
         android:id="@+id/action_upload"
         android:icon="@drawable/ic_upload"
         android:title="@string/upload_pdf"
         app:showAsAction="ifRoom"
-        app:iconTint="@color/white" />
+        app:iconTint="?attr/colorOnSurface" />
 
     <item
         android:id="@+id/action_settings"
         android:icon="@drawable/ic_settings"
         android:title="@string/settings"
         app:showAsAction="ifRoom"
-        app:iconTint="@color/white" />
+        app:iconTint="?attr/colorOnSurface" />
 
     <item
         android:id="@+id/action_library"

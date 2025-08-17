@@ -1,6 +1,7 @@
 package com.example.pdfchat.ui.models;
 
 import com.example.pdfchat.ai.RAGService;
+import com.example.pdfchat.ai.EnhancedChatResponse;
 import java.util.List;
 
 /**
@@ -16,6 +17,7 @@ public class ChatMessage {
     private long timestamp;
     private List<RAGService.SourceChunk> sourceChunks;
     private double confidence;
+    private EnhancedChatResponse enhancedResponse;
     
     public ChatMessage(String type, String content, long timestamp) {
         this.type = type;
@@ -31,6 +33,17 @@ public class ChatMessage {
         this.timestamp = timestamp;
         this.sourceChunks = sourceChunks;
         this.confidence = confidence;
+    }
+    
+    /**
+     * Constructor for enhanced responses
+     */
+    public ChatMessage(String type, EnhancedChatResponse enhancedResponse, long timestamp) {
+        this.type = type;
+        this.enhancedResponse = enhancedResponse;
+        this.content = enhancedResponse.getFormattedResponse();
+        this.timestamp = timestamp;
+        this.confidence = enhancedResponse.confidenceScore;
     }
     
     // Getters
@@ -54,6 +67,10 @@ public class ChatMessage {
         return confidence;
     }
     
+    public EnhancedChatResponse getEnhancedResponse() {
+        return enhancedResponse;
+    }
+    
     public boolean isUser() {
         return TYPE_USER.equals(type);
     }
@@ -64,6 +81,10 @@ public class ChatMessage {
     
     public boolean hasSourceChunks() {
         return sourceChunks != null && !sourceChunks.isEmpty();
+    }
+    
+    public boolean hasEnhancedResponse() {
+        return enhancedResponse != null;
     }
     
     // Setters
@@ -85,5 +106,13 @@ public class ChatMessage {
     
     public void setConfidence(double confidence) {
         this.confidence = confidence;
+    }
+    
+    public void setEnhancedResponse(EnhancedChatResponse enhancedResponse) {
+        this.enhancedResponse = enhancedResponse;
+        if (enhancedResponse != null) {
+            this.content = enhancedResponse.getFormattedResponse();
+            this.confidence = enhancedResponse.confidenceScore;
+        }
     }
 }

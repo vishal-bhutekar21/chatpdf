@@ -8,6 +8,7 @@ import com.google.ai.client.generativeai.type.GenerateContentResponse;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.HashSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
@@ -503,6 +504,406 @@ public class GeminiChatService {
         } catch (Exception e) {
             Log.e(TAG, "Error generating detailed response", e);
             return new ChatResponse("Error generating response", false, e.getMessage());
+        }
+    }
+    
+    /**
+     * Generates an enhanced structured response for professional UI
+     * 
+     * @param context Relevant text chunks from the PDF
+     * @param question User's question
+     * @return EnhancedChatResponse with structured professional formatting
+     */
+    public EnhancedChatResponse generateEnhancedStructuredResponse(String context, String question) {
+        try {
+            // Check if context has relevant information
+            if (context == null || context.trim().isEmpty() || !hasRelevantContent(context, question)) {
+                return EnhancedChatResponse.createNoContextResponse(question);
+            }
+            
+            // Determine response type based on question
+            EnhancedChatResponse.ResponseType responseType = determineResponseType(question);
+            
+            // Create structured response
+            EnhancedChatResponse response = EnhancedChatResponse.createContextualResponse(question, context, responseType);
+            
+            // Generate structured content
+            generateStructuredContent(response, context, question);
+            
+            return response;
+            
+        } catch (Exception e) {
+            Log.e(TAG, "Error generating enhanced structured response", e);
+            EnhancedChatResponse errorResponse = new EnhancedChatResponse();
+            errorResponse.responseType = EnhancedChatResponse.ResponseType.ANALYSIS;
+            errorResponse.mainMessage = "I encountered an error while analyzing the document. Please try rephrasing your question.";
+            errorResponse.hasRelevantContext = false;
+            errorResponse.confidenceScore = 0.0;
+            return errorResponse;
+        }
+    }
+    
+    /**
+     * Determines the response type based on the question content
+     */
+    private EnhancedChatResponse.ResponseType determineResponseType(String question) {
+        String lowerQuestion = question.toLowerCase();
+        
+        if (lowerQuestion.contains("what is") || lowerQuestion.contains("what are") || 
+            lowerQuestion.contains("define") || lowerQuestion.contains("definition") ||
+            lowerQuestion.contains("meaning") || lowerQuestion.contains("concept")) {
+            return EnhancedChatResponse.ResponseType.DEFINITION;
+        } else if (lowerQuestion.contains("how") || lowerQuestion.contains("steps") || 
+                   lowerQuestion.contains("process") || lowerQuestion.contains("method") ||
+                   lowerQuestion.contains("procedure") || lowerQuestion.contains("way to")) {
+            return EnhancedChatResponse.ResponseType.PROCESS;
+        } else if (lowerQuestion.contains("why") || lowerQuestion.contains("reason") || 
+                   lowerQuestion.contains("because") || lowerQuestion.contains("explain") ||
+                   lowerQuestion.contains("rationale") || lowerQuestion.contains("justification")) {
+            return EnhancedChatResponse.ResponseType.EXPLANATION;
+        } else if (lowerQuestion.contains("when") || lowerQuestion.contains("time") || 
+                   lowerQuestion.contains("date") || lowerQuestion.contains("schedule") ||
+                   lowerQuestion.contains("deadline") || lowerQuestion.contains("duration")) {
+            return EnhancedChatResponse.ResponseType.TEMPORAL;
+        } else if (lowerQuestion.contains("where") || lowerQuestion.contains("location") || 
+                   lowerQuestion.contains("place") || lowerQuestion.contains("address") ||
+                   lowerQuestion.contains("position") || lowerQuestion.contains("site")) {
+            return EnhancedChatResponse.ResponseType.LOCATION;
+        } else if (lowerQuestion.contains("who") || lowerQuestion.contains("person") || 
+                   lowerQuestion.contains("people") || lowerQuestion.contains("author") ||
+                   lowerQuestion.contains("organization") || lowerQuestion.contains("company")) {
+            return EnhancedChatResponse.ResponseType.PEOPLE;
+        } else if (lowerQuestion.contains("list") || lowerQuestion.contains("examples") || 
+                   lowerQuestion.contains("types") || lowerQuestion.contains("kinds") ||
+                   lowerQuestion.contains("categories") || lowerQuestion.contains("options")) {
+            return EnhancedChatResponse.ResponseType.EXAMPLES;
+        } else if (lowerQuestion.contains("summary") || lowerQuestion.contains("summarize") || 
+                   lowerQuestion.contains("overview") || lowerQuestion.contains("main points") ||
+                   lowerQuestion.contains("key points") || lowerQuestion.contains("briefly")) {
+            return EnhancedChatResponse.ResponseType.SUMMARY;
+        } else {
+            return EnhancedChatResponse.ResponseType.ANALYSIS;
+        }
+    }
+    
+    /**
+     * Checks if the context contains relevant information for the question
+     */
+    private boolean hasRelevantContent(String context, String question) {
+        if (context == null || context.trim().isEmpty() || question == null || question.trim().isEmpty()) {
+            return false;
+        }
+        
+        String lowerContext = context.toLowerCase();
+        String lowerQuestion = question.toLowerCase();
+        
+        // Extract meaningful words from the question
+        String[] questionWords = lowerQuestion.replaceAll("[^a-zA-Z\\s]", "").split("\\s+");
+        
+        // Define stop words
+        Set<String> stopWords = Set.of("the", "a", "an", "and", "or", "but", "in", "on", "at", "to", "for", "of", "with", "by", 
+            "is", "are", "was", "were", "be", "been", "have", "has", "had", "do", "does", "did", "will", "would", "could", 
+            "should", "may", "might", "can", "this", "that", "these", "those", "i", "you", "he", "she", "it", "we", "they",
+            "what", "how", "when", "where", "why", "who", "which", "whose", "whom");
+        
+        int meaningfulMatches = 0;
+        int totalMeaningfulWords = 0;
+        
+        for (String word : questionWords) {
+            if (word.length() > 3 && !stopWords.contains(word)) {
+                totalMeaningfulWords++;
+                if (lowerContext.contains(word)) {
+                    meaningfulMatches++;
+                }
+            }
+        }
+        
+        // Consider it relevant if at least 25% of meaningful words are found, or if context has substantial content
+        double matchRatio = totalMeaningfulWords > 0 ? (double) meaningfulMatches / totalMeaningfulWords : 0;
+        return matchRatio >= 0.25 || (meaningfulMatches >= 2 && context.length() > 200);
+    }
+    
+    /**
+     * Generates structured content for the enhanced response
+     */
+    private void generateStructuredContent(EnhancedChatResponse response, String context, String question) {
+        try {
+            // Clean and prepare the context
+            String cleanContext = context.trim();
+            String lowerQuestion = question.toLowerCase().trim();
+            
+            // Extract relevant sentences
+            String[] sentences = cleanContext.split("\\. |\\.\\n|\\.\\s+");
+            List<String> relevantSentences = new ArrayList<>();
+            
+            // Find the most relevant sentences
+            for (String sentence : sentences) {
+                if (sentence.trim().length() > 15) {
+                    String lowerSentence = sentence.toLowerCase();
+                    if (hasRelevantKeywords(lowerSentence, lowerQuestion) || 
+                        containsQuestionKeywords(lowerSentence, lowerQuestion)) {
+                        relevantSentences.add(sentence.trim());
+                    }
+                }
+            }
+            
+            // If no specific matches, get the best sentences based on any keyword overlap
+            if (relevantSentences.isEmpty()) {
+                relevantSentences = getBestMatchingSentences(sentences, question, 3);
+            }
+            
+            // Generate main message based on response type
+            generateMainMessage(response, relevantSentences, question);
+            
+            // Generate key points
+            generateKeyPoints(response, relevantSentences);
+            
+            // Generate summary
+            generateSummary(response, relevantSentences, question);
+            
+            // Set confidence score
+            response.confidenceScore = calculateConfidenceScore(relevantSentences, question, context);
+            
+            // Add source references (simplified)
+            response.sourceReferences.add("PDF Document Analysis");
+            
+        } catch (Exception e) {
+            Log.e(TAG, "Error generating structured content", e);
+            response.mainMessage = "I found some relevant information in the document but encountered an issue structuring the response.";
+            response.summary = "Please try rephrasing your question or ask about a different topic.";
+            response.confidenceScore = 0.3;
+        }
+    }
+    
+    /**
+     * Generates the main message based on response type and content
+     */
+    private void generateMainMessage(EnhancedChatResponse response, List<String> relevantSentences, String question) {
+        StringBuilder mainMessage = new StringBuilder();
+        
+        if (relevantSentences.isEmpty()) {
+            mainMessage.append("I found content in the document that might be related to your question, but couldn't identify specific information that directly answers \"").append(question).append("\".");
+        } else {
+            switch (response.responseType) {
+                case DEFINITION:
+                    mainMessage.append("Based on the document content, here's what I found regarding the definition you asked about:");
+                    break;
+                case PROCESS:
+                    mainMessage.append("The document outlines the following process and methodology related to your question:");
+                    break;
+                case EXPLANATION:
+                    mainMessage.append("Here's the explanation I found in the document that addresses your question:");
+                    break;
+                case TEMPORAL:
+                    mainMessage.append("The document contains the following timing and schedule information:");
+                    break;
+                case LOCATION:
+                    mainMessage.append("Regarding location and context, the document provides this information:");
+                    break;
+                case PEOPLE:
+                    mainMessage.append("The document mentions the following people and entities relevant to your question:");
+                    break;
+                case EXAMPLES:
+                    mainMessage.append("Here are the examples and categories I found in the document:");
+                    break;
+                case SUMMARY:
+                    mainMessage.append("Here's a summary of the key points from the relevant sections:");
+                    break;
+                default:
+                    mainMessage.append("Based on my analysis of the document, here's the information related to your question:");
+                    break;
+            }
+        }
+        
+        response.mainMessage = mainMessage.toString();
+    }
+    
+    /**
+     * Generates key points from relevant sentences
+     */
+    private void generateKeyPoints(EnhancedChatResponse response, List<String> relevantSentences) {
+        response.keyPoints.clear();
+        
+        int maxPoints = Math.min(4, relevantSentences.size());
+        for (int i = 0; i < maxPoints; i++) {
+            String sentence = relevantSentences.get(i).trim();
+            
+            // Clean up the sentence
+            if (sentence.length() > 10) {
+                // Ensure proper punctuation
+                if (!sentence.endsWith(".") && !sentence.endsWith("!") && !sentence.endsWith("?")) {
+                    sentence += ".";
+                }
+                
+                // Limit length for better formatting
+                if (sentence.length() > 150) {
+                    sentence = sentence.substring(0, 147) + "...";
+                }
+                
+                response.keyPoints.add(sentence);
+            }
+        }
+        
+        // If no relevant sentences, add a general note
+        if (response.keyPoints.isEmpty()) {
+            response.keyPoints.add("The document contains information that might be related to your question.");
+            response.keyPoints.add("Full AI analysis would provide more specific insights.");
+        }
+    }
+    
+    /**
+     * Generates a summary for the response
+     */
+    private void generateSummary(EnhancedChatResponse response, List<String> relevantSentences, String question) {
+        if (relevantSentences.isEmpty()) {
+            response.summary = "The document contains content but I couldn't identify information specifically related to your question. Try asking about different topics covered in the document.";
+        } else {
+            StringBuilder summary = new StringBuilder();
+            summary.append("Found ").append(relevantSentences.size()).append(" relevant piece");
+            if (relevantSentences.size() > 1) summary.append("s");
+            summary.append(" of information related to your question about ");
+            
+            // Extract key terms from question
+            String[] words = question.toLowerCase().split("\\s+");
+            List<String> keyTerms = new ArrayList<>();
+            Set<String> stopWords = Set.of("what", "how", "when", "where", "why", "who", "which", "the", "a", "an", "is", "are", "was", "were");
+            
+            for (String word : words) {
+                if (word.length() > 3 && !stopWords.contains(word)) {
+                    keyTerms.add(word);
+                }
+            }
+            
+            if (!keyTerms.isEmpty()) {
+                summary.append(String.join(", ", keyTerms.subList(0, Math.min(2, keyTerms.size()))));
+            } else {
+                summary.append("the requested topic");
+            }
+            
+            summary.append(". The information provides ");
+            
+            switch (response.responseType) {
+                case DEFINITION:
+                    summary.append("clear definitions and explanations.");
+                    break;
+                case PROCESS:
+                    summary.append("step-by-step methodology and procedures.");
+                    break;
+                case EXPLANATION:
+                    summary.append("detailed reasoning and rationale.");
+                    break;
+                case TEMPORAL:
+                    summary.append("specific timing and schedule details.");
+                    break;
+                case LOCATION:
+                    summary.append("location context and geographical information.");
+                    break;
+                case PEOPLE:
+                    summary.append("information about relevant people and entities.");
+                    break;
+                case EXAMPLES:
+                    summary.append("concrete examples and categorizations.");
+                    break;
+                case SUMMARY:
+                    summary.append("comprehensive overview and key points.");
+                    break;
+                default:
+                    summary.append("detailed analysis and insights.");
+                    break;
+            }
+            
+            response.summary = summary.toString();
+        }
+    }
+    
+    /**
+     * Gets the best matching sentences when no direct relevance is found
+     */
+    private List<String> getBestMatchingSentences(String[] sentences, String question, int maxSentences) {
+        List<String> best = new ArrayList<>();
+        List<SentenceScore> scored = new ArrayList<>();
+        
+        String[] questionWords = question.toLowerCase().split("\\s+");
+        
+        for (String sentence : sentences) {
+            if (sentence.trim().length() > 20) {
+                int score = 0;
+                String lowerSentence = sentence.toLowerCase();
+                
+                for (String word : questionWords) {
+                    if (word.length() > 3 && lowerSentence.contains(word)) {
+                        score += word.length(); // Longer words get higher scores
+                    }
+                }
+                
+                if (score > 0) {
+                    scored.add(new SentenceScore(sentence.trim(), score));
+                }
+            }
+        }
+        
+        // Sort by score and take the best ones
+        scored.sort((a, b) -> Integer.compare(b.score, a.score));
+        
+        int count = Math.min(maxSentences, scored.size());
+        for (int i = 0; i < count; i++) {
+            best.add(scored.get(i).sentence);
+        }
+        
+        // If still no matches, take the first few substantial sentences
+        if (best.isEmpty()) {
+            int added = 0;
+            for (String sentence : sentences) {
+                if (sentence.trim().length() > 30 && added < maxSentences) {
+                    best.add(sentence.trim());
+                    added++;
+                }
+            }
+        }
+        
+        return best;
+    }
+    
+    /**
+     * Calculates confidence score based on relevance and content quality
+     */
+    private double calculateConfidenceScore(List<String> relevantSentences, String question, String context) {
+        if (relevantSentences.isEmpty()) {
+            return 0.1;
+        }
+        
+        // Base score from number of relevant sentences
+        double score = Math.min(0.7, relevantSentences.size() * 0.2);
+        
+        // Bonus for keyword matches
+        String lowerQuestion = question.toLowerCase();
+        String lowerContext = context.toLowerCase();
+        String[] questionWords = lowerQuestion.split("\\s+");
+        
+        int matches = 0;
+        for (String word : questionWords) {
+            if (word.length() > 3 && lowerContext.contains(word)) {
+                matches++;
+            }
+        }
+        
+        // Add bonus based on keyword matches
+        score += Math.min(0.25, matches * 0.05);
+        
+        // Ensure score is between 0.1 and 0.95
+        return Math.max(0.1, Math.min(0.95, score));
+    }
+    
+    /**
+     * Helper class for scoring sentences
+     */
+    private static class SentenceScore {
+        String sentence;
+        int score;
+        
+        SentenceScore(String sentence, int score) {
+            this.sentence = sentence;
+            this.score = score;
         }
     }
     private String generateSimpleSummary(String text) {

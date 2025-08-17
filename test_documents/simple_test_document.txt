@@ -1,0 +1,38 @@
+# Simple Test Document
+
+## Overview
+This is a simple test document for the Chat with PDF application. It contains basic information that should be easy to process and retrieve.
+
+## Main Content
+
+### Section 1: Introduction
+This document serves as a test case for the PDF chat functionality. The app should be able to answer questions about the content contained within this document.
+
+### Section 2: Key Information
+Here are some important points:
+- The document is about testing PDF chat functionality
+- It contains multiple sections with different topics
+- Users should be able to ask questions about any part
+- The AI should provide relevant answers based on the content
+
+### Section 3: Technical Details
+The application uses the following technologies:
+- Android development with Java
+- Google Gemini AI for natural language processing
+- Vector embeddings for document search
+- RAG (Retrieval-Augmented Generation) approach
+
+### Section 4: Expected Functionality
+Users should be able to ask questions like:
+- "What is this document about?"
+- "What technologies are mentioned?"
+- "What are the main sections?"
+- "Tell me about the key information"
+
+## Conclusion
+This test document provides a simple baseline for testing the PDF chat functionality. The content is straightforward and should generate reliable responses from the AI system.
+
+---
+Total words: Approximately 200 words
+Content type: Technical documentation
+Purpose: Application testing

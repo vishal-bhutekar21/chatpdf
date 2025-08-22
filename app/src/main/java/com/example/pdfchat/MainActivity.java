@@ -3,6 +3,8 @@ package com.example.pdfchat;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
@@ -21,7 +23,10 @@ import com.example.pdfchat.databinding.ActivityMainBinding;
 import com.example.pdfchat.ui.DocumentLibraryActivity;
 import com.example.pdfchat.ui.SettingsActivity;
 import com.example.pdfchat.ui.adapters.ChatAdapter;
+import com.example.pdfchat.ui.adapters.SuggestionAdapter;
 import com.example.pdfchat.ui.models.ChatMessage;
+import com.example.pdfchat.services.SmartSuggestionService;
+import com.example.pdfchat.services.SmartSuggestion;
 import com.example.pdfchat.utils.SecurityHelper;
 import com.example.pdfchat.viewmodels.MainViewModel;
 
@@ -39,6 +44,8 @@ public class MainActivity extends AppCompatActivity {
     private ActivityMainBinding binding;
     private MainViewModel viewModel;
     private ChatAdapter chatAdapter;
+    private SuggestionAdapter suggestionAdapter;
+    private SmartSuggestionService suggestionService;
     private SecurityHelper securityHelper;
     
     // File picker launcher
@@ -64,10 +71,22 @@ public class MainActivity extends AppCompatActivity {
         // Initialize SecurityHelper
         securityHelper = new SecurityHelper(this);
         
-        // Setup RecyclerView
+        // Initialize SmartSuggestionService
+        suggestionService = new SmartSuggestionService(this);
+        
+        // Setup RecyclerView for chat
         chatAdapter = new ChatAdapter(new ArrayList<>());
         binding.chatRecyclerView.setLayoutManager(new LinearLayoutManager(this));
         binding.chatRecyclerView.setAdapter(chatAdapter);
+        
+        // Setup RecyclerView for suggestions
+        suggestionAdapter = new SuggestionAdapter();
+        LinearLayoutManager suggestionLayoutManager = new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false);
+        binding.suggestionsRecyclerView.setLayoutManager(suggestionLayoutManager);
+        binding.suggestionsRecyclerView.setAdapter(suggestionAdapter);
+        
+        // Setup suggestion click listener
+        suggestionAdapter.setOnSuggestionClickListener(this::onSuggestionClick);
     }
     
     private void setupUI() {
@@ -83,6 +102,25 @@ public class MainActivity extends AppCompatActivity {
         binding.messageEditText.setOnEditorActionListener((v, actionId, event) -> {
             sendMessage();
             return true;
+        });
+        
+        // Setup text watcher for smart suggestions
+        binding.messageEditText.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+                // Not needed
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                // Get suggestions as user types
+                handleTextChange(s.toString());
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                // Not needed
+            }
         });
         
         // Initially show empty state
@@ -278,5 +316,131 @@ public class MainActivity extends AppCompatActivity {
     protected void onDestroy() {
         super.onDestroy();
         binding = null;
+    }
+    
+    /**
+     * Handle text changes in the input field for smart suggestions
+     */
+    private void handleTextChange(String text) {
+        if (text == null || text.trim().length() < 2) {
+            // Hide suggestions for short text
+            binding.suggestionsRecyclerView.setVisibility(View.GONE);
+            suggestionAdapter.clearSuggestions();
+            return;
+        }
+        
+        // Get current document ID
+        long documentId = viewModel.getCurrentDocumentId();
+        if (documentId == -1) {
+            // No document loaded, show general suggestions only
+            showGeneralSuggestions(text.trim());
+            return;
+        }
+        
+        // Get smart suggestions from both PDF and web sources
+        suggestionService.getSmartSuggestions(text.trim(), documentId)
+            .thenAccept(suggestions -> {
+                runOnUiThread(() -> {
+                    if (suggestions != null && !suggestions.isEmpty()) {
+                        suggestionAdapter.updateSuggestions(suggestions);
+                        binding.suggestionsRecyclerView.setVisibility(View.VISIBLE);
+                    } else {
+                        binding.suggestionsRecyclerView.setVisibility(View.GONE);
+                    }
+                });
+            })
+            .exceptionally(throwable -> {
+                runOnUiThread(() -> {
+                    binding.suggestionsRecyclerView.setVisibility(View.GONE);
+                });
+                return null;
+            });
+    }
+    
+    /**
+     * Show enhanced general suggestions when no document is loaded
+     */
+    private void showGeneralSuggestions(String text) {
+        List<SmartSuggestion> generalSuggestions = new ArrayList<>();
+        
+        // Add informative general questions
+        generalSuggestions.add(new SmartSuggestion(
+            "What is " + text + "?",
+            SmartSuggestion.SuggestionType.GENERAL_KNOWLEDGE,
+            0.9,
+            "General Knowledge",
+            "Get a comprehensive explanation"
+        ));
+        
+        generalSuggestions.add(new SmartSuggestion(
+            "How does " + text + " work?",
+            SmartSuggestion.SuggestionType.GENERAL_KNOWLEDGE,
+            0.8,
+            "General Knowledge",
+            "Understand the process and mechanism"
+        ));
+        
+        generalSuggestions.add(new SmartSuggestion(
+            "What are the key features of " + text + "?",
+            SmartSuggestion.SuggestionType.GENERAL_KNOWLEDGE,
+            0.7,
+            "General Knowledge",
+            "Learn about important characteristics"
+        ));
+        
+        generalSuggestions.add(new SmartSuggestion(
+            "Can you explain " + text + " in simple terms?",
+            SmartSuggestion.SuggestionType.GENERAL_KNOWLEDGE,
+            0.6,
+            "General Knowledge",
+            "Get an easy-to-understand explanation"
+        ));
+        
+        // Add a helpful suggestion about uploading documents
+        if (text.length() > 2) {
+            generalSuggestions.add(new SmartSuggestion(
+                "Upload a document to get specific information about " + text,
+                SmartSuggestion.SuggestionType.GENERAL_KNOWLEDGE,
+                0.5,
+                "Tip",
+                "Upload PDF for document-specific answers"
+            ));
+        }
+        
+        suggestionAdapter.updateSuggestions(generalSuggestions);
+        binding.suggestionsRecyclerView.setVisibility(View.VISIBLE);
+    }
+    
+    /**
+     * Handle suggestion click with enhanced user feedback
+     */
+    private void onSuggestionClick(SmartSuggestion suggestion) {
+        // Fill the input field with the suggestion
+        binding.messageEditText.setText(suggestion.getText());
+        binding.messageEditText.setSelection(suggestion.getText().length());
+        
+        // Hide suggestions
+        binding.suggestionsRecyclerView.setVisibility(View.GONE);
+        
+        // Focus on the input field
+        binding.messageEditText.requestFocus();
+        
+        // Show enhanced feedback about the suggestion source
+        String toastMessage;
+        if (suggestion.isFromPdf()) {
+            toastMessage = "📄 From document: " + suggestion.getSource();
+        } else {
+            toastMessage = "🌐 General knowledge suggestion - answers will use AI knowledge";
+        }
+        
+        Toast.makeText(this, toastMessage, Toast.LENGTH_LONG).show();
+        
+        // If it's a general knowledge suggestion and no document is loaded, show helpful info
+        if (suggestion.getType() == SmartSuggestion.SuggestionType.GENERAL_KNOWLEDGE 
+            && viewModel.getCurrentDocumentId() == -1) {
+            // Show additional info about uploading documents
+            Toast.makeText(this, "💡 Tip: Upload a PDF document for more specific, document-based answers!", 
+                         Toast.LENGTH_LONG).show();
+        }
     }
 }

@@ -51,12 +51,21 @@ public class RAGService {
         public List<SourceChunk> sourceChunks;
         public double maxSimilarity;
         public boolean hasRelevantContext;
+        public boolean hasWebContent;
+        
+        public RAGResponse() {
+            this.sourceChunks = new ArrayList<>();
+            this.maxSimilarity = 0.0;
+            this.hasRelevantContext = false;
+            this.hasWebContent = false;
+        }
         
         public RAGResponse(String answer) {
             this.answer = answer;
             this.sourceChunks = new ArrayList<>();
             this.maxSimilarity = 0.0;
             this.hasRelevantContext = false;
+            this.hasWebContent = false;
         }
     }
     
@@ -407,5 +416,110 @@ public class RAGService {
      */
     public boolean isConfigured() {
         return securityHelper.hasApiKey();
+    }
+    
+    /**
+     * Enhanced question processing with web fallback
+     */
+    public void processQuestionWithWebFallback(long documentId, String question, RAGCallback callback) {
+        executor.execute(() -> {
+            try {
+                callback.onProgress("Analyzing question...");
+                
+                // Get API key
+                String apiKey = securityHelper.getApiKey();
+                if (apiKey == null || apiKey.trim().isEmpty()) {
+                    callback.onError("No API key configured. Please set up your Gemini API key in settings.");
+                    return;
+                }
+
+                // Generate embedding for the question
+                callback.onProgress("Processing question...");
+                GeminiEmbeddingService embeddingService = new GeminiEmbeddingService(apiKey);
+                float[] questionEmbedding = embeddingService.generateEmbedding(question);
+
+                List<VectorUtils.SimilarityResult> similarChunks = new ArrayList<>();
+                String pdfContext = "";
+                double maxSimilarity = 0.0;
+
+                // Try to find relevant chunks if embedding worked
+                if (questionEmbedding != null) {
+                    callback.onProgress("Searching document content...");
+                    similarChunks = findSimilarChunks(documentId, questionEmbedding);
+                    pdfContext = buildContext(similarChunks);
+                    maxSimilarity = similarChunks.isEmpty() ? 0.0 : similarChunks.get(0).similarity;
+                }
+
+                Log.d(TAG, "PDF search results - Max similarity: " + maxSimilarity + ", Context length: " + pdfContext.length());
+
+                String finalAnswer;
+                boolean usedWebKnowledge = false;
+
+                // Check if PDF content is sufficient (higher threshold for better quality)
+                if (maxSimilarity > 0.3 && pdfContext.length() > 150) {
+                    // Use PDF-based response
+                    callback.onProgress("Generating response from document...");
+                    GeminiChatService chatService = new GeminiChatService(apiKey);
+                    finalAnswer = chatService.generateResponse(pdfContext, question);
+                    
+                    if (finalAnswer == null || finalAnswer.trim().isEmpty()) {
+                        finalAnswer = "I found some relevant content in the document, but I'm having trouble generating a specific response. The information might be related to your question, but please try rephrasing for better results.";
+                    }
+                } else {
+                    // Use web-enhanced response
+                    callback.onProgress("No relevant document content found. Using general knowledge...");
+                    usedWebKnowledge = true;
+                    
+                    GeminiChatService chatService = new GeminiChatService(apiKey);
+                    finalAnswer = chatService.generateWebEnhancedResponse("", question);
+                    
+                    if (finalAnswer == null || finalAnswer.trim().isEmpty()) {
+                        finalAnswer = generateWebFallbackAnswer(question);
+                    }
+                }
+
+                // Create source chunks for UI display
+                List<SourceChunk> sourceChunks = new ArrayList<>();
+                for (VectorUtils.SimilarityResult result : similarChunks) {
+                    sourceChunks.add(new SourceChunk(
+                        result.chunkId,
+                        result.text.length() > 200 ? result.text.substring(0, 200) + "..." : result.text,
+                        result.pageNumber,
+                        result.similarity
+                    ));
+                }
+
+                // Create response
+                RAGResponse response = new RAGResponse();
+                response.answer = finalAnswer;
+                response.sourceChunks = sourceChunks;
+                response.maxSimilarity = maxSimilarity;
+                response.hasWebContent = usedWebKnowledge;
+
+                callback.onSuccess(response);
+
+            } catch (Exception e) {
+                Log.e(TAG, "Error in enhanced question processing", e);
+                callback.onError("Failed to process question: " + e.getMessage());
+            }
+        });
+    }
+    
+    /**
+     * Generate web fallback answer when all other methods fail
+     */
+    private String generateWebFallbackAnswer(String question) {
+        return "I apologize, but I couldn't find relevant information in your PDF document for your question about: \"" + question + "\"\n\n" +
+                "🔍 **Suggestions to get better results:**\n" +
+                "• Try rephrasing your question with different keywords\n" +
+                "• Check if the information is actually present in the document\n" +
+                "• Make sure your question relates to the document content\n" +
+                "• Consider uploading a different document with the information you need\n\n" +
+                "📚 **For general information about this topic**, you might want to:\n" +
+                "• Search online using search engines\n" +
+                "• Consult academic databases or libraries\n" +
+                "• Ask subject matter experts\n" +
+                "• Check educational resources and textbooks\n\n" +
+                "I'm designed to help you understand and analyze your uploaded documents, so please feel free to ask questions that relate to the content you've shared!";
     }
 }

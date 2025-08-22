@@ -53,4 +53,7 @@ public interface TextChunkDao {
     
     @Query("SELECT * FROM text_chunks WHERE document_id = :documentId AND page_number = :pageNumber")
     List<TextChunkEntity> getChunksByPage(long documentId, int pageNumber);
+    
+    @Query("SELECT * FROM text_chunks WHERE document_id = :documentId AND text_content LIKE :searchTerm ORDER BY chunk_index LIMIT 10")
+    List<TextChunkEntity> searchChunks(long documentId, String searchTerm);
 }

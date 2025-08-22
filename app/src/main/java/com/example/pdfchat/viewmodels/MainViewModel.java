@@ -193,8 +193,8 @@ public class MainViewModel extends AndroidViewModel {
         // Set loading state
         isLoading.setValue(true);
         
-        // Process with RAG to get context, then use enhanced AI response
-        ragService.processQuestion(currentDocumentId, messageText, new RAGService.RAGCallback() {
+        // Process with enhanced RAG that includes web fallback
+        ragService.processQuestionWithWebFallback(currentDocumentId, messageText, new RAGService.RAGCallback() {
             @Override
             public void onSuccess(RAGService.RAGResponse ragResponse) {
                 // Use RAG context to generate enhanced response
@@ -397,5 +397,12 @@ public class MainViewModel extends AndroidViewModel {
                 processingStatus.postValue("error");
                 break;
         }
+    }
+    
+    /**
+     * Get the current document ID for suggestions
+     */
+    public long getCurrentDocumentId() {
+        return currentDocumentId;
     }
 }

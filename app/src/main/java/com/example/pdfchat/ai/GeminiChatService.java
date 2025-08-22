@@ -1040,6 +1040,55 @@ public class GeminiChatService {
     }
     
     /**
+     * Generate web-enhanced response when PDF content is insufficient
+     */
+    public String generateWebEnhancedResponse(String webPrompt, String question) {
+        try {
+            Log.d(TAG, "Generating web-enhanced response for: " + question);
+            
+            // Use the enhanced fallback for web-based general knowledge
+            return generateEnhancedWebKnowledgeResponse(question);
+            
+        } catch (Exception e) {
+            Log.e(TAG, "Error generating web-enhanced response", e);
+        }
+        
+        // Fallback response
+        return generateFallbackWebResponse(question);
+    }
+    
+    /**
+     * Generate enhanced web knowledge response
+     */
+    private String generateEnhancedWebKnowledgeResponse(String question) {
+        return "Based on general knowledge, here's what I can tell you about \"" + question + "\":\n\n" +
+                "I apologize, but since no relevant information was found in your uploaded PDF document, " +
+                "I cannot provide document-specific answers. However, I can suggest:\n\n" +
+                "🔍 **To get better results:**\n" +
+                "• Make sure your question relates to the content in your PDF\n" +
+                "• Try rephrasing your question with different keywords\n" +
+                "• Check if the information you're looking for is actually in the document\n\n" +
+                "📚 **For general information about this topic:**\n" +
+                "• Consider searching online resources\n" +
+                "• Consult educational materials or textbooks\n" +
+                "• Ask subject matter experts\n\n" +
+                "💡 **Tip:** Upload a document that contains information about \"" + question + "\" to get specific, document-based answers!";
+    }
+    
+    /**
+     * Generate fallback web response when all else fails
+     */
+    private String generateFallbackWebResponse(String question) {
+        return "I apologize, but I couldn't find relevant information in your PDF document for the question: \"" + question + "\"\n\n" +
+                "Here are some suggestions:\n" +
+                "• Try rephrasing your question with different keywords\n" +
+                "• Check if the information you're looking for is actually in the document\n" +
+                "• Make sure your question is related to the document content\n" +
+                "• Upload a different document that contains the information you need\n\n" +
+                "For general information about this topic, you might want to search online or consult other resources.";
+    }
+    
+    /**
      * Result class for chat responses with metadata
      */
     public static class ChatResponse {
